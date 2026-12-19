@@ -19,6 +19,27 @@ The platform currently models operations across four Peruvian ports:
 - Paita
 - Matarani
 
+<!-- SCREENSHOTS START -->
+## Application Screenshots
+
+### Control Tower
+
+![Control Tower](docs/screenshots/dashboard-light.png)
+
+### Optimization Engine
+
+![Optimization Engine](docs/screenshots/optimization.png)
+
+### Appointment Calendar
+
+![Appointment Calendar](docs/screenshots/appointments.png)
+
+### Dark Mode
+
+![Dark Mode](docs/screenshots/dashboard-dark.png)
+
+<!-- SCREENSHOTS END -->
+
 ## Core Features
 
 | Module | Description |

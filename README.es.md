@@ -19,6 +19,27 @@ Actualmente contempla operaciones en cuatro puertos peruanos:
 - Paita
 - Matarani
 
+<!-- SCREENSHOTS START -->
+## Capturas de pantalla
+
+### Torre de control
+
+![Torre de control](docs/screenshots/dashboard-light.png)
+
+### Motor de optimización
+
+![Motor de optimización](docs/screenshots/optimization.png)
+
+### Agenda de citas
+
+![Agenda de citas](docs/screenshots/appointments.png)
+
+### Modo oscuro
+
+![Modo oscuro](docs/screenshots/dashboard-dark.png)
+
+<!-- SCREENSHOTS END -->
+
 ## Funcionalidades
 
 | Módulo | Descripción |
