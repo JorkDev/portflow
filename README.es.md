@@ -366,3 +366,7 @@ PortFlow es un proyecto independiente de portafolio y no está afiliado a autori
 Los datos de demostración y las proyecciones económicas son simulados.
 
 Copyright © 2026 Jorkaef Jarez.
+
+## Documentación de Arquitectura
+
+- [Arquitectura del sistema y diagramas técnicos](docs/architecture.md)
