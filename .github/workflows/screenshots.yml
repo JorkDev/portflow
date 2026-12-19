@@ -1,0 +1,248 @@
+name: Capture PortFlow Screenshots
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/screenshots.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Start PortFlow
+        run: |
+          ./local.sh up
+
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:13010/api/v1/health/database >/dev/null; then
+              exit 0
+            fi
+            sleep 3
+          done
+
+          exit 1
+
+      - name: Install Playwright
+        run: |
+          mkdir -p "$RUNNER_TEMP/screenshot-tools"
+
+          npm install \
+            --prefix "$RUNNER_TEMP/screenshot-tools" \
+            playwright
+
+          "$RUNNER_TEMP/screenshot-tools/node_modules/.bin/playwright" \
+            install --with-deps chromium
+
+      - name: Generate screenshots
+        run: |
+          mkdir -p docs/screenshots
+
+          cat > "$RUNNER_TEMP/screenshot-tools/capture.cjs" <<'JS'
+          const { chromium } = require('playwright');
+
+          (async () => {
+            const browser = await chromium.launch({
+              headless: true
+            });
+
+            try {
+              const page = await browser.newPage({
+                viewport: {
+                  width: 1600,
+                  height: 1100
+                },
+                deviceScaleFactor: 1,
+                locale: 'es-PE',
+                timezoneId: 'America/Lima',
+                colorScheme: 'light',
+                reducedMotion: 'reduce'
+              });
+
+              page.setDefaultTimeout(30000);
+
+              async function capture(filename) {
+                await page.evaluate(() => window.scrollTo(0, 0));
+                await page.evaluate(() => document.fonts.ready);
+                await page.waitForTimeout(800);
+
+                await page.screenshot({
+                  path: `docs/screenshots/${filename}.png`,
+                  fullPage: true,
+                  animations: 'disabled'
+                });
+
+                console.log(`Captured: ${filename}.png`);
+              }
+
+              await page.goto('http://127.0.0.1:13010', {
+                waitUntil: 'networkidle'
+              });
+
+              await page.getByText(
+                'Contenedores activos',
+                { exact: true }
+              ).waitFor();
+
+              await page.locator(
+                '.table-panel tbody tr'
+              ).first().waitFor();
+
+              await capture('dashboard-light');
+
+              await page.getByRole('button', {
+                name: 'Activar modo oscuro',
+                exact: true
+              }).click();
+
+              await page.waitForFunction(() =>
+                document.documentElement.dataset.theme === 'dark'
+              );
+
+              await capture('dashboard-dark');
+
+              await page.getByRole('button', {
+                name: 'Activar modo claro',
+                exact: true
+              }).click();
+
+              await page.getByRole('button', {
+                name: 'Orquestador',
+                exact: true
+              }).click();
+
+              const [response] = await Promise.all([
+                page.waitForResponse(r =>
+                  r.url().includes('/plans/optimize') &&
+                  r.request().method() === 'POST'
+                ),
+
+                page.getByRole('button', {
+                  name: 'Generar plan',
+                  exact: true
+                }).click()
+              ]);
+
+              if (!response.ok()) {
+                throw new Error('Optimization failed.');
+              }
+
+              const plan = await response.json();
+
+              if (!plan.recommendations?.length) {
+                throw new Error('No recommendations generated.');
+              }
+
+              await page.getByRole('heading', {
+                name: 'Citas propuestas',
+                exact: true
+              }).waitFor();
+
+              await capture('optimization');
+
+              await page.getByRole('button', {
+                name: 'Agenda de citas',
+                exact: true
+              }).click();
+
+              await page.getByRole('heading', {
+                name: 'Calendario operativo',
+                exact: true
+              }).waitFor();
+
+              await page.locator('.agenda-loading').waitFor({
+                state: 'hidden'
+              });
+
+              if (await page.locator('.error-banner').first().isVisible()) {
+                throw new Error('Appointment calendar failed to load.');
+              }
+
+              await capture('appointments');
+            } finally {
+              await browser.close();
+            }
+          })().catch(error => {
+            console.error(error);
+            process.exit(1);
+          });
+          JS
+
+          node "$RUNNER_TEMP/screenshot-tools/capture.cjs"
+
+      - name: Update README files
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          images = [
+              ("dashboard-light.png", "Control Tower", "Torre de control"),
+              ("optimization.png", "Optimization Engine", "Motor de optimización"),
+              ("appointments.png", "Appointment Calendar", "Agenda de citas"),
+              ("dashboard-dark.png", "Dark Mode", "Modo oscuro"),
+          ]
+
+          for name, _, _ in images:
+              assert Path("docs/screenshots", name).stat().st_size > 0
+
+          for filename, heading, before, lang in [
+              ("README.md", "Application Screenshots", "## Core Features", 1),
+              ("README.es.md", "Capturas de pantalla", "## Funcionalidades", 2),
+          ]:
+              path = Path(filename)
+              content = path.read_text()
+
+              start = "<!-- SCREENSHOTS START -->"
+              end = "<!-- SCREENSHOTS END -->"
+
+              section = f"{start}\n## {heading}\n\n"
+
+              for image in images:
+                  title = image[lang]
+
+                  section += (
+                      f"### {title}\n\n"
+                      f"![{title}](docs/screenshots/{image[0]})\n\n"
+                  )
+
+              section += f"{end}\n\n"
+
+              if start in content and end in content:
+                  a = content.index(start)
+                  b = content.index(end, a) + len(end)
+
+                  content = content[:a] + section + content[b:]
+              else:
+                  content = content.replace(
+                      before,
+                      section + before,
+                      1
+                  )
+
+              path.write_text(content)
+          PY
+
+      - name: Publish screenshots
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add docs/screenshots/ README.md README.es.md
+
+          if ! git diff --cached --quiet; then
+            git commit -m "docs: add real application screenshots"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
+
+      - name: Stop PortFlow
+        if: always()
+        run: ./local.sh down
