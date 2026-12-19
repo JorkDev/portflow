@@ -1,0 +1,85 @@
+x-backend: &backend
+  build:
+    context: ./backend
+  image: "${PORTFLOW_LOCAL_PROJECT:?Missing project name}-backend:local"
+  environment:
+    POSTGRES_HOST: db
+    POSTGRES_PORT: "5432"
+    POSTGRES_DB: portflow
+    POSTGRES_USER: portflow
+    POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Missing database password}"
+    PORTFLOW_ALLOW_DEMO_WRITES: "true"
+
+services:
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: portflow
+      POSTGRES_USER: portflow
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Missing database password}"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U portflow -d portflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  bootstrap:
+    <<: *backend
+    command:
+      - sh
+      - -c
+      - alembic upgrade head && python -m app.seed
+    networks:
+      - data
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    networks:
+      - data
+      - application
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/api/v1/health/database', timeout=5)"
+      interval: 10s
+      timeout: 6s
+      retries: 12
+
+  frontend:
+    build:
+      context: ./frontend
+    networks:
+      - application
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3010/api/v1/health/database').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 10s
+      timeout: 6s
+      retries: 12
+
+volumes:
+  postgres_data:
+
+networks:
+  application:
+  data:
+    internal: true
